@@ -81,6 +81,11 @@ struct CalibrationContext
 	bool lockBaseStations = false;
 	bool openHouse = false;
 	double timeLastOpenHouseCheck = -1e9;
+	// #18 Steam Frame link: use raw unpredicted Frame HMD poses + confidence
+	// during calibration when the driver reports data. Silently inactive if
+	// the Frame service isn't running.
+	bool useFrameLink = true;
+	double frameLinkMinConfidence = 0.5;
 	bool lockCommitPending = false;
 	float predictionTime = 1.0f;
 	float uiScale = 1.25f;            // UI content scale
