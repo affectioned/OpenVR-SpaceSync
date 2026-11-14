@@ -24,6 +24,7 @@ function(spacesync_framelink_test name)
 endfunction()
 
 spacesync_framelink_test(framelink_sim_test)
+spacesync_framelink_test(framelink_background_test)
 
 # Pure-math calibration tests (CalibrationMath.h). Separate from the
 # framelink helper because it needs the overlay include path + Eigen,
