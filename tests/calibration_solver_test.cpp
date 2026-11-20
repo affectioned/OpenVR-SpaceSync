@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tests for the pure-math calibration pipeline in include/overlay/CalibrationMath.h.
 //
-// Covers the IRLS-reweighted Kabsch solve: clean samples, outlier injection,
-// low-weight prior.
+// Covers the IRLS-reweighted Kabsch solve (clean samples, outlier injection,
+// low-weight prior) and the gravity-lock projection (small pitch/roll snaps
+// to zero, large pitch/roll kept, Eigen's alternate euler branch).
 //
 // Standalone binary, no gtest. ctest just checks the exit code.
 //
@@ -154,12 +155,59 @@ static void TestLowWeightPrior()
     CHECK(err < 0.15, "mixed-weight prior should still converge within 0.15 deg, got %.4f", err);
 }
 
+// --- Test 4: gravity-lock ---
+static void TestGravityLock()
+{
+    SECTION("ApplyGravityLock");
+
+    // Case A: tiny pitch + roll should snap to zero.
+    Eigen::Vector3d small(0.8, 37.0, 1.5);  // ZYX = roll, yaw, pitch
+    bool applied = false;
+    Eigen::Vector3d outA = calmath::ApplyGravityLock(small, 3.0, applied);
+    CHECK(applied, "small pitch+roll should trigger snap");
+    CHECK(std::fabs(outA[0]) < 1e-9, "roll should be zeroed, got %.4f", outA[0]);
+    CHECK(std::fabs(outA[2]) < 1e-9, "pitch should be zeroed, got %.4f", outA[2]);
+    CHECK(std::fabs(outA[1] - 37.0) < 1e-9, "yaw should be preserved, got %.4f", outA[1]);
+
+    // Case B: pitch exceeds threshold → keep both.
+    Eigen::Vector3d largePitch(0.5, 20.0, 5.0);
+    Eigen::Vector3d outB = calmath::ApplyGravityLock(largePitch, 3.0, applied);
+    CHECK(!applied, "large pitch should skip the snap");
+    CHECK(outB == largePitch, "input should pass through unchanged on skip");
+
+    // Case C: roll exceeds threshold → keep both.
+    Eigen::Vector3d largeRoll(5.0, 20.0, 0.5);
+    Eigen::Vector3d outC = calmath::ApplyGravityLock(largeRoll, 3.0, applied);
+    CHECK(!applied, "large roll should skip the snap");
+    CHECK(outC == largeRoll, "input should pass through unchanged on skip");
+
+    // Case D: Eigen's other euler branch for a nearly level rotation (real
+    // calibration log: roll 179.36, yaw -27.35, pitch -179.74). It is
+    // roll -0.64 / yaw -152.65 / pitch 0.26 and must snap.
+    Eigen::Vector3d flipped(179.36, -27.35, -179.74);
+    auto toMat = [](const Eigen::Vector3d& e) {
+        Eigen::Vector3d r = e * EIGEN_PI / 180.0;
+        return (Eigen::AngleAxisd(r(0), Eigen::Vector3d::UnitZ()) *
+                Eigen::AngleAxisd(r(1), Eigen::Vector3d::UnitY()) *
+                Eigen::AngleAxisd(r(2), Eigen::Vector3d::UnitX())).toRotationMatrix();
+    };
+    Eigen::Vector3d canon = calmath::CanonicalizeEulerZYX(flipped);
+    double same = (toMat(canon) - toMat(flipped)).norm();
+    CHECK(same < 1e-9, "canonical euler must be the same rotation, matrix diff %.3g", same);
+    CHECK(std::fabs(canon[0] + 0.64) < 1e-6 && std::fabs(canon[2] - 0.26) < 1e-6,
+        "canonical tilt should be roll -0.64 / pitch 0.26, got %.4f / %.4f", canon[0], canon[2]);
+    Eigen::Vector3d outD = calmath::ApplyGravityLock(flipped, 3.0, applied);
+    CHECK(applied, "flipped-branch level rotation should snap");
+    CHECK(std::fabs(outD[1] + 152.65) < 1e-6, "yaw should be -152.65, got %.4f", outD[1]);
+}
+
 int main()
 {
     std::printf("calibration_solver_test: CalibrationMath.h\n");
     TestCleanKabsch();
     TestOutlierRejection();
     TestLowWeightPrior();
+    TestGravityLock();
 
     if (failures)
     {
