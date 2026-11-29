@@ -686,6 +686,22 @@ int main(int argc, char** argv)
             catch (std::exception& ex) {
                 lighthouse::Note(ex.what());
             }
+
+            // Follow mode without a head tracker: tell the user when the body
+            // has come apart from the headset, and clear it once it lines up
+            // again (or a calibration starts).
+            static vr::VRNotificationId alignNotifyId = 0;
+            if (CalCtx.alignmentLost && alignNotifyId == 0)
+            {
+                alignNotifyId = ShowNotification("SpaceSync: your body looks out of place relative to the headset. The headset probably loaded a different tracking map. Recalibrate to fix it.");
+                lighthouse::Note("alignment: body looks detached from the headset, notification shown");
+            }
+            else if (!CalCtx.alignmentLost && alignNotifyId != 0)
+            {
+                vr::VRNotifications()->RemoveNotification(alignNotifyId);
+                alignNotifyId = 0;
+                lighthouse::Note("alignment: notification cleared");
+            }
         }
 
         RenderFrame();
