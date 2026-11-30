@@ -105,6 +105,14 @@ struct CalibrationContext
 		std::vector<vr::HmdQuad_t> geometry;
 		vr::HmdMatrix34_t standingCenter;
 		vr::HmdVector2_t playSpaceSize;
+		// The tracking universe the snapshot was taken in (0 = unknown, e.g.
+		// a profile saved before this was recorded). Auto-apply only puts the
+		// snapshot back in that same universe: applied in another one (a
+		// different headset, a Steam Frame session, another driver), its
+		// standing pose is a stale room that the headset keeps reverting,
+		// so SteamVR flips between the two rooms and the dashboard opens out
+		// of reach.
+		uint64_t universe = 0;
 	} chaperone;
 
 	void Clear()
@@ -113,6 +121,7 @@ struct CalibrationContext
 		chaperone.standingCenter = vr::HmdMatrix34_t();
 		chaperone.playSpaceSize = vr::HmdVector2_t();
 		chaperone.valid = false;
+		chaperone.universe = 0;
 
 		calibratedRotation = Eigen::Vector3d();
 		calibratedTranslation = Eigen::Vector3d();
@@ -209,6 +218,7 @@ void CalibrationTick(double time);
 void UpdateOpenHouseDetection(double time);
 void StartCalibration();
 void CancelCalibration();   // abort a running calibration, restore the saved profile
+uint64_t CurrentUniverseId();
 void LoadChaperoneBounds();
 void ApplyChaperoneBounds();
 void SendOneEuroParams();

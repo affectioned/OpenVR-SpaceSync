@@ -1423,7 +1423,8 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 		std::cerr << "Failed to read driver status: " << e.what() << std::endl;
 	}
 
-	if (ctx.enabled && ctx.chaperone.valid && ctx.chaperone.autoApply)
+	if (ctx.enabled && ctx.chaperone.valid && ctx.chaperone.autoApply
+		&& ctx.chaperone.universe != 0 && ctx.chaperone.universe == CurrentUniverseId())
 	{
 		uint32_t quadCount = 0;
 		vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(nullptr, &quadCount);
@@ -1889,6 +1890,16 @@ void CalibrationTick(double time)
 	}
 }
 
+uint64_t CurrentUniverseId()
+{
+	if (!vr::VRSystem())
+		return 0;
+	vr::ETrackedPropertyError err = vr::TrackedProp_Success;
+	uint64_t id = vr::VRSystem()->GetUint64TrackedDeviceProperty(
+		vr::k_unTrackedDeviceIndex_Hmd, vr::Prop_CurrentUniverseId_Uint64, &err);
+	return err == vr::TrackedProp_Success ? id : 0;
+}
+
 void LoadChaperoneBounds()
 {
 	if (!vr::VRChaperoneSetup())
@@ -1903,6 +1914,7 @@ void LoadChaperoneBounds()
 	vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(&CalCtx.chaperone.geometry[0], &quadCount);
 	vr::VRChaperoneSetup()->GetWorkingStandingZeroPoseToRawTrackingPose(&CalCtx.chaperone.standingCenter);
 	vr::VRChaperoneSetup()->GetWorkingPlayAreaSize(&CalCtx.chaperone.playSpaceSize.v[0], &CalCtx.chaperone.playSpaceSize.v[1]);
+	CalCtx.chaperone.universe = CurrentUniverseId();
 	CalCtx.chaperone.valid = true;
 }
 
