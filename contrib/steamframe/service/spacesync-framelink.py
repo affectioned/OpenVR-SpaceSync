@@ -690,9 +690,29 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
         slam_log = None
     fallback_logged = False
 
+    # The network can be down for a while (Wi-Fi not up yet at boot, a
+    # roaming hiccup): sendto() then raises ENETUNREACH. Crashing on that
+    # left the service dead until someone restarted it by hand (seen after
+    # a reboot: systemd didn't restart it), so keep running and retry.
+    down_since = None
+
+    def send(data: bytes, to) -> bool:
+        nonlocal down_since
+        try:
+            sock.sendto(data, to)
+        except OSError as e:
+            if down_since is None:
+                down_since = time.monotonic()
+                log.warning("can't reach %s:%d (%s); retrying until the network is up", host, port, e)
+            return False
+        if down_since is not None:
+            log.info("network back after %.0f s", time.monotonic() - down_since)
+            down_since = None
+        return True
+
     def send_reloc(r) -> None:
         nonlocal seq, relocs_sent
-        sock.sendto(pack_relocalize(seq, **r), addr)
+        send(pack_relocalize(seq, **r), addr)
         seq += 1
         relocs_sent += 1
 
@@ -709,7 +729,7 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
 
             # Heartbeat Hello every second so a late-starting driver still handshakes.
             if now - last_hello >= 1.0:
-                sock.sendto(pack_hello(seq, product, clock_hz, now_ticks_ns()), addr)
+                send(pack_hello(seq, product, clock_hz, now_ticks_ns()), addr)
                 seq += 1
                 last_hello = now
 
@@ -761,7 +781,7 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
                     elif efficient and (now - last_motion_time) > idle_hold_secs:
                         period = idle_period
 
-                    sock.sendto(
+                    send(
                         pack_pose(
                             seq, sample["capture_ticks"], 0,
                             sample["flags"], sample["confidence"],
@@ -782,7 +802,7 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
                 if now - last_gravity >= 1.0:
                     g = backend.poll_gravity()
                     if g is not None:
-                        sock.sendto(
+                        send(
                             pack_gravity(seq, now_ticks_ns(),
                                          g["direction"], g["confidence"]),
                             addr,
