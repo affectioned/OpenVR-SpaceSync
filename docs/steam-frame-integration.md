@@ -83,12 +83,11 @@ install. The driver binds UDP 29485 on load; if nothing talks to it you see
 the Frame Link tab display an empty peer and the overlay behaves exactly like
 before the Steam Frame integration.
 
-**Frame side.** Enable `sshd` on the Frame once
-([`SSH.md`](../contrib/steamframe/service/SSH.md)), then from the Frame's
-Konsole paste the one-shot:
+**Frame side.** On the Frame, open Desktop Mode → Konsole and paste the
+one-shot:
 
 ```
-curl -sL https://raw.githubusercontent.com/affectioned/OpenVR-SpaceSync/feat/steam-frame-18/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
+curl -sL https://raw.githubusercontent.com/shinyflvre/OpenVR-SpaceSync/master/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
 ```
 
 The bootstrap installs pyopenvr, drops the Python daemon in `~/.local/bin`,
