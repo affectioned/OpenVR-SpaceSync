@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tests for the pure-math calibration pipeline in include/overlay/CalibrationMath.h.
 //
-// Covers the IRLS-reweighted Kabsch solve (clean samples, outlier injection,
-// low-weight prior) and the gravity-lock projection (small pitch/roll snaps
-// to zero, large pitch/roll kept, Eigen's alternate euler branch), and the
-// continuous-recal shift validator (in-bounds accept, yaw exceed, translation
-// exceed, 180-degree wrap).
+// Covers the three features that are testable in isolation:
+//   - IRLS-reweighted Kabsch: clean samples, outlier injection, low-weight prior.
+//   - Gravity-lock projection: small pitch/roll snaps to zero, large pitch/roll kept.
+//   - Continuous-recal validator: in-bounds accept, yaw exceed, translation exceed.
 //
 // Standalone binary, no gtest. ctest just checks the exit code.
 //
@@ -148,7 +147,7 @@ static void TestLowWeightPrior()
 
     std::vector<double> priors(deltas.size());
     for (size_t i = 0; i < deltas.size(); i++)
-        priors[i] = (i % 2 == 0) ? 0.1 : 1.0;  // alternating low/high prior weight
+        priors[i] = (i % 2 == 0) ? 0.1 : 1.0;  // alternating low/high-confidence
 
     IRLSStats stats;
     Eigen::Matrix3d fit = calmath::SolveKabschIRLS(deltas, priors, &stats, 3);

@@ -137,25 +137,6 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 	else
 		ctx.allowSameSpaceCalibration = false;
 
-	if (obj["lockRotToGravity"].is<bool>())
-		ctx.lockRotationToGravity = obj["lockRotToGravity"].get<bool>();
-	else
-		ctx.lockRotationToGravity = true;
-
-	if (obj["continuousRecal"].is<bool>())
-		ctx.continuousRecal = obj["continuousRecal"].get<bool>();
-	else
-		ctx.continuousRecal = false;
-
-	if (obj["continuousRecalInterval"].is<double>())
-	{
-		ctx.continuousRecalIntervalSeconds = obj["continuousRecalInterval"].get<double>();
-		if (ctx.continuousRecalIntervalSeconds < 30.0) ctx.continuousRecalIntervalSeconds = 30.0;
-		if (ctx.continuousRecalIntervalSeconds > 3600.0) ctx.continuousRecalIntervalSeconds = 3600.0;
-	}
-	else
-		ctx.continuousRecalIntervalSeconds = 300.0;
-
 	if (obj["useFrameLink"].is<bool>())
 		ctx.useFrameLink = obj["useFrameLink"].get<bool>();
 	else
@@ -169,6 +150,25 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 	}
 	else
 		ctx.frameLinkMinConfidence = 0.5;
+
+	if (obj["lockRotToGravity"].is<bool>())
+		ctx.lockRotationToGravity = obj["lockRotToGravity"].get<bool>();
+	else
+		ctx.lockRotationToGravity = true;
+
+	if (obj["continuousRecal"].is<bool>())
+		ctx.continuousRecal = obj["continuousRecal"].get<bool>();
+	else
+		ctx.continuousRecal = true;
+
+	if (obj["continuousRecalInterval"].is<double>())
+	{
+		ctx.continuousRecalIntervalSeconds = obj["continuousRecalInterval"].get<double>();
+		if (ctx.continuousRecalIntervalSeconds < 30.0) ctx.continuousRecalIntervalSeconds = 30.0;
+		if (ctx.continuousRecalIntervalSeconds > 3600.0) ctx.continuousRecalIntervalSeconds = 3600.0;
+	}
+	else
+		ctx.continuousRecalIntervalSeconds = 60.0;
 
 	if (obj["lhSmoothing"].is<double>())
 	{

@@ -85,11 +85,6 @@ struct CalibrationContext
 	bool lockBaseStations = false;
 	bool openHouse = false;
 	double timeLastOpenHouseCheck = -1e9;
-	// #18 Steam Frame link: use raw unpredicted Frame HMD poses + confidence
-	// during calibration when the driver reports data. Silently inactive if
-	// the Frame service isn't running.
-	bool useFrameLink = true;
-	double frameLinkMinConfidence = 0.5;
 	bool lockCommitPending = false;
 	float predictionTime = 1.0f;
 	float uiScale = 1.25f;            // UI content scale
@@ -103,6 +98,11 @@ struct CalibrationContext
 	int dynamicPowerMode = 0;
 	bool basestationManagement = true;
 	bool allowSameSpaceCalibration = false;
+	// #18 Steam Frame link: use raw unpredicted Frame HMD poses + confidence
+	// during calibration when the driver reports data. Silently inactive if
+	// the Frame service isn't running.
+	bool useFrameLink = true;
+	double frameLinkMinConfidence = 0.5;
 	bool lockRotationToGravity = true;
 	bool disableVoiceHelp = false;
 	int language = 0;
@@ -140,11 +140,11 @@ struct CalibrationContext
 		uint64_t universe = 0;
 	} chaperone;
 
-	// Continuous recalibration. Off by default — opt in when the user is
-	// comfortable with the one-shot calibration and wants slow drift
-	// between the HMD driver and tracker driver corrected over time.
-	bool continuousRecal = false;
-	double continuousRecalIntervalSeconds = 300.0;  // 5 minutes
+	// Continuous recalibration. Default on during the pre-PR test window
+	// so new builds exercise the feature without the user having to flip
+	// the toggle — will revert to opt-in before merging upstream.
+	bool continuousRecal = true;
+	double continuousRecalIntervalSeconds = 60.0;  // 1 minute (test default)
 	double continuousRecalSampleHz = 10.0;          // sample ingestion rate
 	double continuousRecalMaxYawDeltaDeg = 2.0;     // reject suspicious shifts
 	double continuousRecalMaxTransDeltaM = 0.05;    // reject suspicious shifts

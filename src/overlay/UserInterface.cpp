@@ -10,21 +10,6 @@
 #include "Version.h"
 #include "FrameLinkProtocol.h"
 #include "PerfState.h"
-// PerfCounter.h pulls in <windows.h>; drop the macros that collide with
-// method/local identifiers used below.
-#ifdef DrawText
-#undef DrawText
-#endif
-#ifdef min
-#undef min
-#endif
-#ifdef max
-#undef max
-#endif
-#ifdef small
-#undef small
-#endif
-
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -42,6 +27,9 @@
 #endif
 #ifdef max
 #undef max
+#endif
+#ifdef small
+#undef small
 #endif
 
 #include <string>
@@ -1304,147 +1292,6 @@ void UserInterface::RenderSmoothing()
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Setup presets. Each one writes a tested combination of flags for a common
-// hardware archetype so a new user doesn't have to figure the config out
-// field-by-field. The preset only touches *settings* — it never clears the
-// current calibration, never touches hidden runtime state.
-//
-// Each preset is *data* so both the apply path and the "which preset am I
-// on right now?" indicator share the same source of truth.
-// ---------------------------------------------------------------------------
-struct PresetFlags
-{
-	bool noHeadTracker;
-	bool hideHeadTracker;
-	bool followSlamHmd;
-	bool stayAligned;
-	bool continuousRecal;
-	bool lockRotationToGravity;
-	bool useFrameLink;
-	bool allowSameSpaceCalibration;
-};
-
-struct SetupPreset
-{
-	const char* label;
-	const char* tooltip;
-	PresetFlags flags;
-};
-
-static void ApplyPresetFlags(CalibrationContext& c, const PresetFlags& p)
-{
-	c.noHeadTracker              = p.noHeadTracker;
-	c.hideHeadTracker            = p.hideHeadTracker;
-	c.followSlamHmd              = p.followSlamHmd;
-	c.stayAligned                = p.stayAligned;
-	c.continuousRecal            = p.continuousRecal;
-	c.lockRotationToGravity      = p.lockRotationToGravity;
-	c.useFrameLink               = p.useFrameLink;
-	c.allowSameSpaceCalibration  = p.allowSameSpaceCalibration;
-}
-
-static bool CurrentMatches(const CalibrationContext& c, const PresetFlags& p)
-{
-	return c.noHeadTracker              == p.noHeadTracker
-	    && c.hideHeadTracker            == p.hideHeadTracker
-	    && c.followSlamHmd              == p.followSlamHmd
-	    && c.stayAligned                == p.stayAligned
-	    && c.continuousRecal            == p.continuousRecal
-	    && c.lockRotationToGravity      == p.lockRotationToGravity
-	    && c.useFrameLink               == p.useFrameLink
-	    && c.allowSameSpaceCalibration  == p.allowSameSpaceCalibration;
-}
-
-static const SetupPreset kSetupPresets[] = {
-	{ "Streamed HMD + body trackers",
-	  "Steam Frame / Quest Link / etc with a hip (and feet) tracker but no tracker on the head. HMD Driven + No Tracker, Follow mode, Stay Aligned, continuous recalibration, gravity lock, Frame data on.",
-	  { true,  false, true,  true,  true,  true, true,  false } },
-	{ "Streamed HMD + head tracker",
-	  "Classic SpaceCalibrator setup — SLAM HMD with a Vive Tracker mounted on the headset. Follow mode, Hide Head Tracker, Stay Aligned off, continuous recalibration off.",
-	  { false, true,  true,  false, false, true, true,  false } },
-	{ "Lighthouse-only (same space)",
-	  "Vive / Index HMD with lighthouse trackers only, no SLAM involved. Allow Same Tracking Space, tracker drives HMD, continuous recalibration off.",
-	  { false, false, false, false, false, true, false, true  } },
-};
-
-// Returns the preset index the current CalCtx matches, or -1 for "Custom".
-static int CurrentPresetIndex()
-{
-	int n = (int)(sizeof(kSetupPresets) / sizeof(kSetupPresets[0]));
-	for (int i = 0; i < n; i++)
-		if (CurrentMatches(CalCtx, kSetupPresets[i].flags))
-			return i;
-	return -1;
-}
-
-// For the "Custom" indicator: find the nearest preset by number of
-// matching flags, and list which flags differ. One readable name per
-// flag; order matches PresetFlags.
-static const char* kPresetFlagNames[] = {
-	"HMD Driven + No Tracker",
-	"Hide Head Tracker",
-	"Follow SLAM HMD",
-	"Stay Aligned",
-	"Continuous Recal",
-	"Lock Rotation to Gravity",
-	"Use Frame data",
-	"Allow Same Tracking Space",
-};
-
-static int NearestPresetIndex()
-{
-	int n = (int)(sizeof(kSetupPresets) / sizeof(kSetupPresets[0]));
-	int best = -1, bestScore = -1;
-	const bool* cur[8] = {
-		&CalCtx.noHeadTracker, &CalCtx.hideHeadTracker, &CalCtx.followSlamHmd,
-		&CalCtx.stayAligned, &CalCtx.continuousRecal, &CalCtx.lockRotationToGravity,
-		&CalCtx.useFrameLink, &CalCtx.allowSameSpaceCalibration,
-	};
-	for (int i = 0; i < n; i++)
-	{
-		const bool* pp[8] = {
-			&kSetupPresets[i].flags.noHeadTracker, &kSetupPresets[i].flags.hideHeadTracker,
-			&kSetupPresets[i].flags.followSlamHmd, &kSetupPresets[i].flags.stayAligned,
-			&kSetupPresets[i].flags.continuousRecal, &kSetupPresets[i].flags.lockRotationToGravity,
-			&kSetupPresets[i].flags.useFrameLink, &kSetupPresets[i].flags.allowSameSpaceCalibration,
-		};
-		int score = 0;
-		for (int k = 0; k < 8; k++) if (*cur[k] == *pp[k]) score++;
-		if (score > bestScore) { bestScore = score; best = i; }
-	}
-	return best;
-}
-
-// Writes a human diff like "Stay Aligned=off, Continuous Recal=off" into
-// out. Returns the number of flags that differ.
-static int DescribeDiff(const PresetFlags& p, char* out, size_t outLen)
-{
-	const bool* cur[8] = {
-		&CalCtx.noHeadTracker, &CalCtx.hideHeadTracker, &CalCtx.followSlamHmd,
-		&CalCtx.stayAligned, &CalCtx.continuousRecal, &CalCtx.lockRotationToGravity,
-		&CalCtx.useFrameLink, &CalCtx.allowSameSpaceCalibration,
-	};
-	const bool* pp[8] = {
-		&p.noHeadTracker, &p.hideHeadTracker, &p.followSlamHmd, &p.stayAligned,
-		&p.continuousRecal, &p.lockRotationToGravity, &p.useFrameLink,
-		&p.allowSameSpaceCalibration,
-	};
-	int differs = 0;
-	size_t pos = 0;
-	for (int k = 0; k < 8 && pos + 1 < outLen; k++)
-	{
-		if (*cur[k] == *pp[k]) continue;
-		int w = std::snprintf(out + pos, outLen - pos, "%s%s=%s",
-			differs ? ", " : "",
-			kPresetFlagNames[k],
-			*cur[k] ? "on" : "off");
-		if (w > 0) pos += (size_t)w;
-		differs++;
-	}
-	return differs;
-}
-
 void UserInterface::RenderFrameLink(const Status& status)
 {
 	const float maxW = std::min(820.0f, PageDesignWidth());
@@ -1758,6 +1605,147 @@ void UserInterface::RenderFrameLink(const Status& status)
 			ImGui::PopStyleColor();
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Setup presets. Each one writes a tested combination of flags for a common
+// hardware archetype so a new user doesn't have to figure the config out
+// field-by-field. The preset only touches *settings* — it never clears the
+// current calibration, never touches hidden runtime state.
+//
+// Each preset is *data* so both the apply path and the "which preset am I
+// on right now?" indicator share the same source of truth.
+// ---------------------------------------------------------------------------
+struct PresetFlags
+{
+	bool noHeadTracker;
+	bool hideHeadTracker;
+	bool followSlamHmd;
+	bool stayAligned;
+	bool continuousRecal;
+	bool lockRotationToGravity;
+	bool useFrameLink;
+	bool allowSameSpaceCalibration;
+};
+
+struct SetupPreset
+{
+	const char* label;
+	const char* tooltip;
+	PresetFlags flags;
+};
+
+static void ApplyPresetFlags(CalibrationContext& c, const PresetFlags& p)
+{
+	c.noHeadTracker              = p.noHeadTracker;
+	c.hideHeadTracker            = p.hideHeadTracker;
+	c.followSlamHmd              = p.followSlamHmd;
+	c.stayAligned                = p.stayAligned;
+	c.continuousRecal            = p.continuousRecal;
+	c.lockRotationToGravity      = p.lockRotationToGravity;
+	c.useFrameLink               = p.useFrameLink;
+	c.allowSameSpaceCalibration  = p.allowSameSpaceCalibration;
+}
+
+static bool CurrentMatches(const CalibrationContext& c, const PresetFlags& p)
+{
+	return c.noHeadTracker              == p.noHeadTracker
+	    && c.hideHeadTracker            == p.hideHeadTracker
+	    && c.followSlamHmd              == p.followSlamHmd
+	    && c.stayAligned                == p.stayAligned
+	    && c.continuousRecal            == p.continuousRecal
+	    && c.lockRotationToGravity      == p.lockRotationToGravity
+	    && c.useFrameLink               == p.useFrameLink
+	    && c.allowSameSpaceCalibration  == p.allowSameSpaceCalibration;
+}
+
+static const SetupPreset kSetupPresets[] = {
+	{ "Streamed HMD + body trackers",
+	  "Steam Frame / Quest Link / etc with a hip (and feet) tracker but no tracker on the head. HMD Driven + No Tracker, Follow mode, Stay Aligned, continuous recalibration, gravity lock, Frame data on.",
+	  { true,  false, true,  true,  true,  true, true,  false } },
+	{ "Streamed HMD + head tracker",
+	  "Classic SpaceCalibrator setup — SLAM HMD with a Vive Tracker mounted on the headset. Follow mode, Hide Head Tracker, Stay Aligned off, continuous recalibration off.",
+	  { false, true,  true,  false, false, true, true,  false } },
+	{ "Lighthouse-only (same space)",
+	  "Vive / Index HMD with lighthouse trackers only, no SLAM involved. Allow Same Tracking Space, tracker drives HMD, continuous recalibration off.",
+	  { false, false, false, false, false, true, false, true  } },
+};
+
+// Returns the preset index the current CalCtx matches, or -1 for "Custom".
+static int CurrentPresetIndex()
+{
+	int n = (int)(sizeof(kSetupPresets) / sizeof(kSetupPresets[0]));
+	for (int i = 0; i < n; i++)
+		if (CurrentMatches(CalCtx, kSetupPresets[i].flags))
+			return i;
+	return -1;
+}
+
+// For the "Custom" indicator: find the nearest preset by number of
+// matching flags, and list which flags differ. One readable name per
+// flag; order matches PresetFlags.
+static const char* kPresetFlagNames[] = {
+	"HMD Driven + No Tracker",
+	"Hide Head Tracker",
+	"Follow SLAM HMD",
+	"Stay Aligned",
+	"Continuous Recal",
+	"Lock Rotation to Gravity",
+	"Use Frame data",
+	"Allow Same Tracking Space",
+};
+
+static int NearestPresetIndex()
+{
+	int n = (int)(sizeof(kSetupPresets) / sizeof(kSetupPresets[0]));
+	int best = -1, bestScore = -1;
+	const bool* cur[8] = {
+		&CalCtx.noHeadTracker, &CalCtx.hideHeadTracker, &CalCtx.followSlamHmd,
+		&CalCtx.stayAligned, &CalCtx.continuousRecal, &CalCtx.lockRotationToGravity,
+		&CalCtx.useFrameLink, &CalCtx.allowSameSpaceCalibration,
+	};
+	for (int i = 0; i < n; i++)
+	{
+		const bool* pp[8] = {
+			&kSetupPresets[i].flags.noHeadTracker, &kSetupPresets[i].flags.hideHeadTracker,
+			&kSetupPresets[i].flags.followSlamHmd, &kSetupPresets[i].flags.stayAligned,
+			&kSetupPresets[i].flags.continuousRecal, &kSetupPresets[i].flags.lockRotationToGravity,
+			&kSetupPresets[i].flags.useFrameLink, &kSetupPresets[i].flags.allowSameSpaceCalibration,
+		};
+		int score = 0;
+		for (int k = 0; k < 8; k++) if (*cur[k] == *pp[k]) score++;
+		if (score > bestScore) { bestScore = score; best = i; }
+	}
+	return best;
+}
+
+// Writes a human diff like "Stay Aligned=off, Continuous Recal=off" into
+// out. Returns the number of flags that differ.
+static int DescribeDiff(const PresetFlags& p, char* out, size_t outLen)
+{
+	const bool* cur[8] = {
+		&CalCtx.noHeadTracker, &CalCtx.hideHeadTracker, &CalCtx.followSlamHmd,
+		&CalCtx.stayAligned, &CalCtx.continuousRecal, &CalCtx.lockRotationToGravity,
+		&CalCtx.useFrameLink, &CalCtx.allowSameSpaceCalibration,
+	};
+	const bool* pp[8] = {
+		&p.noHeadTracker, &p.hideHeadTracker, &p.followSlamHmd, &p.stayAligned,
+		&p.continuousRecal, &p.lockRotationToGravity, &p.useFrameLink,
+		&p.allowSameSpaceCalibration,
+	};
+	int differs = 0;
+	size_t pos = 0;
+	for (int k = 0; k < 8 && pos + 1 < outLen; k++)
+	{
+		if (*cur[k] == *pp[k]) continue;
+		int w = std::snprintf(out + pos, outLen - pos, "%s%s=%s",
+			differs ? ", " : "",
+			kPresetFlagNames[k],
+			*cur[k] ? "on" : "off");
+		if (w > 0) pos += (size_t)w;
+		differs++;
+	}
+	return differs;
 }
 
 void UserInterface::RenderSettings()
@@ -2408,7 +2396,7 @@ void UserInterface::RenderConfirm()
 			Text(F.semibold, 14.0f, P.textBright, "Reset all settings?");
 			VSpace(8.0f);
 			TextWrapped(F.regular, 13.0f, P.textMuted, inner,
-				"Every preference on this page goes back to its default (filters, Follow mode, Stay Aligned, latency tuning, language, …). Your current calibration is also cleared — you will need to calibrate again.");
+				"Every preference on this page goes back to its default (filters, Follow mode, Stay Aligned, continuous recal, gravity lock, latency tuning, language, …). Your current calibration is also cleared — you will need to calibrate again.");
 			VSpace(20.0f);
 
 			ButtonOpts cancel;
@@ -2431,7 +2419,8 @@ void UserInterface::RenderConfirm()
 			if (Button("Reset", doReset))
 			{
 				// Re-initialise the entire context in place. All fields go
-				// to their in-class defaults. SaveProfile
+				// to their in-class defaults (continuousRecal=true,
+				// interval=60, lockRotToGravity=true, etc). SaveProfile
 				// then persists the reset to the registry, so a restart
 				// loads the same clean state.
 				CalCtx = CalibrationContext();

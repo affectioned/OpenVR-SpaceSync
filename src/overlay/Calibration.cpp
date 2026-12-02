@@ -9,8 +9,8 @@
 #include "IPCClient.h"
 #include "Sound.h"
 #include "FrameLinkProtocol.h"
-
 #include "PerfState.h"
+
 #include <string>
 #include <vector>
 #include <deque>
@@ -126,6 +126,8 @@ struct Sample
 	Sample(Pose ref, Pose target) : valid(true), ref(ref), target(target) { }
 };
 
+using DSample = calmath::DSample;
+
 // Joint confidence of a pair of samples. Clamps to a small floor so a single
 // low-confidence sample can still contribute instead of being erased from
 // the solve, which would waste the motion variety it captured.
@@ -138,8 +140,6 @@ static double PairWeight(const Sample& a, const Sample& b)
 	};
 	return std::sqrt(w(a) * w(b));
 }
-
-using DSample = calmath::DSample;
 
 bool StartsWith(const std::string &str, const std::string &prefix)
 {
@@ -328,8 +328,6 @@ Eigen::Vector3d CalibrateRotation(const std::vector<Sample>& samples, size_t min
 		return Eigen::Vector3d::Zero();
 	}
 
-	// Frame-confidence prior (all 1s when no Frame data is used, because
-	// PairWeight returns 1 then); the IRLS passes re-weight from here.
 	std::vector<double> priorWeights(deltas.size());
 	for (size_t i = 0; i < deltas.size(); i++)
 		priorWeights[i] = deltas[i].weight;
@@ -2051,7 +2049,6 @@ void CalibrationTick(double time)
 	UpdateCalibrationSounds(ctx);
 	TryContinuousRecal(ctx, time);
 	CheckFollowAlignment(ctx, time);
-
 
 	if (ctx.state == CalibrationState::None)
 	{

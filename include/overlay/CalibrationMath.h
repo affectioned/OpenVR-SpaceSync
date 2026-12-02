@@ -17,8 +17,8 @@
 namespace calmath {
 
 // Delta between a pair of calibration samples, in rotation-vector form.
-// The weight is a per-pair prior (1.0 = no opinion); the IRLS loop then
-// multiplies that by a Cauchy robust factor each iteration.
+// The weight is the prior from the Frame-confidence pair heuristic; the
+// IRLS loop then multiplies that by a Cauchy robust factor each iteration.
 struct DSample
 {
     bool valid = false;
