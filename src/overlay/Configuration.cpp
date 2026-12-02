@@ -289,6 +289,14 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 	{
 		auto chaperone = obj["chaperone"].get<picojson::object>();
 		ctx.chaperone.autoApply = chaperone["auto_apply"].get<bool>();
+		// A string: uint64 doesn't survive a JSON double. Missing (older
+		// profiles) = 0 = unknown, which auto-apply never uses.
+		ctx.chaperone.universe = 0;
+		if (chaperone["universe"].is<std::string>())
+		{
+			try { ctx.chaperone.universe = std::stoull(chaperone["universe"].get<std::string>()); }
+			catch (...) { ctx.chaperone.universe = 0; }
+		}
 
 		LoadFloatArray(chaperone["play_space_size"], ctx.chaperone.playSpaceSize.v, 2);
 
@@ -418,6 +426,7 @@ static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
 	{
 		picojson::object chaperone;
 		chaperone["auto_apply"].set<bool>(ctx.chaperone.autoApply);
+		chaperone["universe"].set<std::string>(std::to_string(ctx.chaperone.universe));
 		chaperone["play_space_size"].set<picojson::array>(FloatArray(ctx.chaperone.playSpaceSize.v, 2));
 
 		chaperone["standing_center"].set<picojson::array>(FloatArray(
