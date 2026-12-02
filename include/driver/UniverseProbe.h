@@ -65,6 +65,82 @@ namespace universe
 			return true;
 		}
 
+		// Public universe-id check — polls Prop_CurrentUniverseId_Uint64 on the
+		// HMD, logs transitions, and triggers a 2-s capture on the exact tick
+		// of the change. Call at ~1 Hz from the HMD-pose path; cheap property
+		// read, no scanning. Returns the (new) universe id.
+		//
+		// Why we trust this: in SteamVR 2.x, drivers write their current
+		// universe into this standard tracked-device property each time they
+		// select/create a universe (see docs/steamvr-re-session.md §2.2). It
+		// is the public signal that corresponds to lighthouse's internal
+		// "Selected existing universe" / "Creating new universe" log lines.
+		uint64_t checkUniverseChange(uint32_t hmdId, double now)
+		{
+			if (now - lastUniverseCheck < 1.0)
+				return lastUniverseId;
+			lastUniverseCheck = now;
+
+			// Streamed HMDs (Steam Frame, Quest Link, WMR) frequently skip
+			// writing Prop_CurrentUniverseId_Uint64 on the HMD container
+			// because they're standalone-tracked and don't own a shared
+			// universe. Lighthouse devices DO write it. Probe the HMD
+			// first, then fall back to any visible device that does carry
+			// a valid id. All devices in the same universe report the same
+			// id, so the fallback is safe.
+			auto readUniverseId = [](uint32_t deviceId) -> uint64_t {
+				if (deviceId >= vr::k_unMaxTrackedDeviceCount) return 0;
+				vr::PropertyContainerHandle_t container =
+					vr::VRProperties()->TrackedDeviceToPropertyContainer(deviceId);
+				vr::ETrackedPropertyError err = vr::TrackedProp_Success;
+				uint64_t v = vr::VRProperties()->GetUint64Property(
+					container, vr::Prop_CurrentUniverseId_Uint64, &err);
+				return err == vr::TrackedProp_Success ? v : 0;
+			};
+
+			uint64_t current = readUniverseId(hmdId);
+			uint32_t sourceId = hmdId;
+			if (current == 0)
+			{
+				for (uint32_t id = 0; id < vr::k_unMaxTrackedDeviceCount; id++)
+				{
+					if (id == hmdId) continue;
+					uint64_t v = readUniverseId(id);
+					if (v != 0)
+					{
+						current = v;
+						sourceId = id;
+						break;
+					}
+				}
+			}
+			if (current == 0)
+				return lastUniverseId;
+
+			std::lock_guard<std::mutex> lock(mutex);
+			if (!ensureOpen())
+			{
+				lastUniverseId = current;
+				return current;
+			}
+			if (!universeIdSeeded)
+			{
+				universeIdSeeded = true;
+				lastUniverseId = current;
+				line("UNIVERSE id=%llu (initial, read from device %u Prop_CurrentUniverseId_Uint64)",
+					(unsigned long long)current, sourceId);
+				return current;
+			}
+			if (current != lastUniverseId)
+			{
+				line("UNIVERSE id changed %llu -> %llu (read from device %u Prop_CurrentUniverseId_Uint64)",
+					(unsigned long long)lastUniverseId, (unsigned long long)current, sourceId);
+				lastUniverseId = current;
+				startCapture(now, "universe-id", sourceId);
+			}
+			return current;
+		}
+
 		void onPose(uint32_t id, const vr::DriverPose_t& pose, double now, uint32_t hmdID)
 		{
 			if (id >= vr::k_unMaxTrackedDeviceCount)
@@ -130,6 +206,9 @@ namespace universe
 		double captureUntil = -1.0;
 		double lastSummary = 0.0;
 		Summary minute;
+		uint64_t lastUniverseId = 0;
+		double lastUniverseCheck = -1e9;
+		bool universeIdSeeded = false;
 
 		bool ensureOpen()
 		{
