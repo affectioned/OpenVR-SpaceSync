@@ -1348,7 +1348,7 @@ static void RecordTilt(CalibrationContext &ctx, const protocol::DriverStatus &st
 	ctx.refinementDirty = true;
 }
 
-static uint32_t FindBodyTracker()
+uint32_t FindBodyTracker()
 {
 	uint32_t chest = vr::k_unTrackedDeviceIndexInvalid;
 	// Null in desktop mode (no SteamVR, or after SteamVR quit) -- the

@@ -768,6 +768,25 @@ void UserInterface::RenderCalibration(const Status& status)
 		Text(F.regular, 13.0f, P.yellow, warn);
 	}
 
+	// Stay Aligned does useful work without a Waist tracker (it still
+	// catches hiccups and holds alignment through them). A waist role
+	// unlocks the slow-drift correction path on top. Keep the hint
+	// informational, not alarming.
+	if (calibrated
+	    && CalCtx.stayAligned
+	    && CalCtx.followSlamHmd
+	    && CalCtx.noHeadTracker
+	    && FindBodyTracker() == vr::k_unTrackedDeviceIndexInvalid)
+	{
+		VSpace(14.0f);
+		const char* line = loc::tr("Stay Aligned is running in hiccup-hold mode. For slow-drift correction on top, assign a tracker to the Waist role in SteamVR (optional).");
+		ImVec2 ts = TextSize(F.regular, 12.0f, line);
+		ImGui::SetCursorScreenPos(ImVec2(c.x - (std::min)(ts.x, px(500.0f)) * 0.5f, ImGui::GetCursorScreenPos().y));
+		ImGui::PushTextWrapPos(ImGui::GetCursorScreenPos().x + px(500.0f));
+		Text(F.regular, 12.0f, P.textDim, line);
+		ImGui::PopTextWrapPos();
+	}
+
 	VSpace(16.0f);
 }
 
