@@ -8,6 +8,7 @@
 #include "Localization.h"
 #include "Theme.h"
 #include "Version.h"
+#include "FrameLinkProtocol.h"
 
 #include <string>
 #include <vector>
@@ -648,6 +649,41 @@ void UserInterface::RenderCalibration(const Status& status)
 			row(loc::tr("Refinement solves"), buf, P.textStrong);
 		}
 
+		// Frame Link status chip — only meaningful when the user opted into
+		// Frame data. Reads the latest snapshot the driver published through
+		// IPC; we don't poll the socket directly here.
+		if (CalCtx.useFrameLink)
+		{
+			const auto& fl = CalCtx.frameLinkStatus;
+			const char* flText = "silent";
+			unsigned flCol = P.textDim;
+			if (!fl.listening)
+			{
+				flText = "off"; flCol = P.textDim;
+			}
+			else if (!fl.hasPeer || fl.lastPacketAgeMs < 0 || fl.lastPacketAgeMs > 2000.0)
+			{
+				flText = "silent"; flCol = P.yellow;
+			}
+			else if (fl.hasPose && (fl.poseFlags & framelink::PoseFlagInertialOnly))
+			{
+				flText = "coasting"; flCol = P.yellow;
+			}
+			else if (fl.hasPose && fl.lastPoseConfidence < CalCtx.frameLinkMinConfidence)
+			{
+				flText = "low conf"; flCol = P.yellow;
+			}
+			else if (fl.hasPose)
+			{
+				flText = "tracking"; flCol = P.green;
+			}
+			else
+			{
+				flText = "no pose"; flCol = P.textDim;
+			}
+			row(loc::tr("Frame"), flText, flCol);
+		}
+
 		// Recommendation chip when quality is clearly degraded.
 		if (st.sigmaYawDeg >= yawBadDeg || st.sigmaTranslationM >= transBadM)
 		{
@@ -1232,6 +1268,7 @@ struct PresetFlags
 	bool stayAligned;
 	bool continuousRecal;
 	bool lockRotationToGravity;
+	bool useFrameLink;
 	bool allowSameSpaceCalibration;
 };
 
@@ -1250,6 +1287,7 @@ static void ApplyPresetFlags(CalibrationContext& c, const PresetFlags& p)
 	c.stayAligned                = p.stayAligned;
 	c.continuousRecal            = p.continuousRecal;
 	c.lockRotationToGravity      = p.lockRotationToGravity;
+	c.useFrameLink               = p.useFrameLink;
 	c.allowSameSpaceCalibration  = p.allowSameSpaceCalibration;
 }
 
@@ -1261,19 +1299,20 @@ static bool CurrentMatches(const CalibrationContext& c, const PresetFlags& p)
 	    && c.stayAligned                == p.stayAligned
 	    && c.continuousRecal            == p.continuousRecal
 	    && c.lockRotationToGravity      == p.lockRotationToGravity
+	    && c.useFrameLink               == p.useFrameLink
 	    && c.allowSameSpaceCalibration  == p.allowSameSpaceCalibration;
 }
 
 static const SetupPreset kSetupPresets[] = {
 	{ "Streamed HMD + body trackers",
-	  "Steam Frame / Quest Link / etc with a hip (and feet) tracker but no tracker on the head. HMD Driven + No Tracker, Follow mode, Stay Aligned, continuous recalibration, gravity lock.",
-	  { true,  false, true,  true,  true,  true, false } },
+	  "Steam Frame / Quest Link / etc with a hip (and feet) tracker but no tracker on the head. HMD Driven + No Tracker, Follow mode, Stay Aligned, continuous recalibration, gravity lock, Frame data on.",
+	  { true,  false, true,  true,  true,  true, true,  false } },
 	{ "Streamed HMD + head tracker",
 	  "Classic SpaceCalibrator setup — SLAM HMD with a Vive Tracker mounted on the headset. Follow mode, Hide Head Tracker, Stay Aligned off, continuous recalibration off.",
-	  { false, true,  true,  false, false, true, false } },
+	  { false, true,  true,  false, false, true, true,  false } },
 	{ "Lighthouse-only (same space)",
 	  "Vive / Index HMD with lighthouse trackers only, no SLAM involved. Allow Same Tracking Space, tracker drives HMD, continuous recalibration off.",
-	  { false, false, false, false, false, true, true  } },
+	  { false, false, false, false, false, true, false, true  } },
 };
 
 // Returns the preset index the current CalCtx matches, or -1 for "Custom".
@@ -1296,6 +1335,7 @@ static const char* kPresetFlagNames[] = {
 	"Stay Aligned",
 	"Continuous Recal",
 	"Lock Rotation to Gravity",
+	"Use Frame data",
 	"Allow Same Tracking Space",
 };
 
@@ -1303,21 +1343,21 @@ static int NearestPresetIndex()
 {
 	int n = (int)(sizeof(kSetupPresets) / sizeof(kSetupPresets[0]));
 	int best = -1, bestScore = -1;
-	const bool* cur[7] = {
+	const bool* cur[8] = {
 		&CalCtx.noHeadTracker, &CalCtx.hideHeadTracker, &CalCtx.followSlamHmd,
 		&CalCtx.stayAligned, &CalCtx.continuousRecal, &CalCtx.lockRotationToGravity,
-		&CalCtx.allowSameSpaceCalibration,
+		&CalCtx.useFrameLink, &CalCtx.allowSameSpaceCalibration,
 	};
 	for (int i = 0; i < n; i++)
 	{
-		const bool* pp[7] = {
+		const bool* pp[8] = {
 			&kSetupPresets[i].flags.noHeadTracker, &kSetupPresets[i].flags.hideHeadTracker,
 			&kSetupPresets[i].flags.followSlamHmd, &kSetupPresets[i].flags.stayAligned,
 			&kSetupPresets[i].flags.continuousRecal, &kSetupPresets[i].flags.lockRotationToGravity,
-			&kSetupPresets[i].flags.allowSameSpaceCalibration,
+			&kSetupPresets[i].flags.useFrameLink, &kSetupPresets[i].flags.allowSameSpaceCalibration,
 		};
 		int score = 0;
-		for (int k = 0; k < 7; k++) if (*cur[k] == *pp[k]) score++;
+		for (int k = 0; k < 8; k++) if (*cur[k] == *pp[k]) score++;
 		if (score > bestScore) { bestScore = score; best = i; }
 	}
 	return best;
@@ -1327,19 +1367,19 @@ static int NearestPresetIndex()
 // out. Returns the number of flags that differ.
 static int DescribeDiff(const PresetFlags& p, char* out, size_t outLen)
 {
-	const bool* cur[7] = {
+	const bool* cur[8] = {
 		&CalCtx.noHeadTracker, &CalCtx.hideHeadTracker, &CalCtx.followSlamHmd,
 		&CalCtx.stayAligned, &CalCtx.continuousRecal, &CalCtx.lockRotationToGravity,
-		&CalCtx.allowSameSpaceCalibration,
+		&CalCtx.useFrameLink, &CalCtx.allowSameSpaceCalibration,
 	};
-	const bool* pp[7] = {
+	const bool* pp[8] = {
 		&p.noHeadTracker, &p.hideHeadTracker, &p.followSlamHmd, &p.stayAligned,
-		&p.continuousRecal, &p.lockRotationToGravity,
+		&p.continuousRecal, &p.lockRotationToGravity, &p.useFrameLink,
 		&p.allowSameSpaceCalibration,
 	};
 	int differs = 0;
 	size_t pos = 0;
-	for (int k = 0; k < 7 && pos + 1 < outLen; k++)
+	for (int k = 0; k < 8 && pos + 1 < outLen; k++)
 	{
 		if (*cur[k] == *pp[k]) continue;
 		int w = std::snprintf(out + pos, outLen - pos, "%s%s=%s",
