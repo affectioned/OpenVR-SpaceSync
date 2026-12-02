@@ -1718,14 +1718,16 @@ static void TryContinuousRecal(CalibrationContext& ctx, double time)
 	Eigen::Matrix3d candidateRotMat = EulerDegToMatrix(candidateRot);
 	Eigen::Vector3d candidateTrans = CalibrateTranslation(samples, candidateRotMat, ctx.calibratedScale);
 
-	double yawDelta = WrapYawDelta(candidateRot[1], ctx.calibratedRotation[1]);
-	double transDeltaM = (candidateTrans - ctx.calibratedTranslation).norm() * 0.01;
+	calmath::ContRecalGate gate{ ctx.continuousRecalMaxYawDeltaDeg, ctx.continuousRecalMaxTransDeltaM };
+	double yawDelta = 0.0, transDeltaM = 0.0;
+	bool accept = calmath::ContRecalAccept(candidateRot, ctx.calibratedRotation,
+	                                       candidateTrans, ctx.calibratedTranslation,
+	                                       gate, yawDelta, transDeltaM);
 	ctx.continuousRecalLastYawDeltaDeg = std::fabs(yawDelta);
 	ctx.continuousRecalLastTransDeltaM = transDeltaM;
 
 	char buf[256];
-	if (std::fabs(yawDelta) > ctx.continuousRecalMaxYawDeltaDeg ||
-	    transDeltaM > ctx.continuousRecalMaxTransDeltaM)
+	if (!accept)
 	{
 		ctx.continuousRecalRejected++;
 		snprintf(buf, sizeof buf,

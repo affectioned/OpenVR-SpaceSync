@@ -173,4 +173,31 @@ inline Eigen::Vector3d ApplyGravityLock(const Eigen::Vector3d& eulerDeg,
     return out;
 }
 
+// Validator for continuous recalibration — returns true if the proposed
+// shift is small enough to apply silently. Caller is responsible for the
+// rotation/translation units: both euler triples are in degrees (ZYX),
+// both translations in centimetres (same as CalibrationContext).
+struct ContRecalGate
+{
+    double maxYawDeltaDeg;
+    double maxTransDeltaM;
+};
+
+inline bool ContRecalAccept(const Eigen::Vector3d& newEulerDeg,
+                            const Eigen::Vector3d& oldEulerDeg,
+                            const Eigen::Vector3d& newTransCm,
+                            const Eigen::Vector3d& oldTransCm,
+                            const ContRecalGate& gate,
+                            double& yawDeltaDegOut,
+                            double& transDeltaMOut)
+{
+    double d = newEulerDeg[1] - oldEulerDeg[1];
+    while (d > 180.0)  d -= 360.0;
+    while (d < -180.0) d += 360.0;
+    yawDeltaDegOut = d;
+    transDeltaMOut = (newTransCm - oldTransCm).norm() * 0.01;
+    return std::fabs(d) <= gate.maxYawDeltaDeg
+        && transDeltaMOut   <= gate.maxTransDeltaM;
+}
+
 } // namespace calmath

@@ -3,7 +3,9 @@
 //
 // Covers the IRLS-reweighted Kabsch solve (clean samples, outlier injection,
 // low-weight prior) and the gravity-lock projection (small pitch/roll snaps
-// to zero, large pitch/roll kept, Eigen's alternate euler branch).
+// to zero, large pitch/roll kept, Eigen's alternate euler branch), and the
+// continuous-recal shift validator (in-bounds accept, yaw exceed, translation
+// exceed, 180-degree wrap).
 //
 // Standalone binary, no gtest. ctest just checks the exit code.
 //
@@ -201,6 +203,45 @@ static void TestGravityLock()
     CHECK(std::fabs(outD[1] + 152.65) < 1e-6, "yaw should be -152.65, got %.4f", outD[1]);
 }
 
+// --- Test 5: continuous-recal validator ---
+static void TestContRecalGate()
+{
+    SECTION("ContRecalAccept");
+    calmath::ContRecalGate gate{ 2.0, 0.05 };  // 2 deg yaw, 5 cm trans
+
+    // In bounds.
+    Eigen::Vector3d a(0, 30.0, 0), b(0, 31.0, 0);
+    Eigen::Vector3d ta(0, 0, 0), tb(2.0, 0, 0);  // 2 cm → 0.02 m
+    double yawD = 0, transD = 0;
+    bool ok = calmath::ContRecalAccept(a, b, ta, tb, gate, yawD, transD);
+    CHECK(ok, "within-bounds shift should accept");
+    CHECK(std::fabs(yawD + 1.0) < 1e-9, "yaw delta should be -1 deg, got %.4f", yawD);
+    CHECK(std::fabs(transD - 0.02) < 1e-9, "trans delta should be 0.02 m, got %.4f", transD);
+
+    // Yaw exceeds.
+    Eigen::Vector3d c(0, 35.0, 0);
+    ok = calmath::ContRecalAccept(c, b, ta, tb, gate, yawD, transD);
+    CHECK(!ok, "yaw shift of 4 deg should reject");
+
+    // Translation exceeds.
+    Eigen::Vector3d tc(10.0, 0, 0);  // 10 cm → 0.10 m
+    ok = calmath::ContRecalAccept(a, b, tc, tb, gate, yawD, transD);
+    CHECK(!ok, "translation shift of 8 cm should reject");
+
+    // Wrap-around at 180: 179 - (-179) = 358, which normalises to -2.
+    // Magnitude is 2.0, exactly on the bound → accept.
+    Eigen::Vector3d dpos(0, 179.0, 0), dneg(0, -179.0, 0);
+    ok = calmath::ContRecalAccept(dpos, dneg, ta, ta, gate, yawD, transD);
+    CHECK(ok, "179 vs -179 should wrap to ±2 deg and accept at 2.0 bound");
+    CHECK(std::fabs(std::fabs(yawD) - 2.0) < 1e-9,
+          "wrap should produce |yawD|=2 deg, got %.4f", yawD);
+
+    // Wrap just past bound: 179 - (-178) = 357 → -3. Reject.
+    Eigen::Vector3d dneg2(0, -178.0, 0);
+    ok = calmath::ContRecalAccept(dpos, dneg2, ta, ta, gate, yawD, transD);
+    CHECK(!ok, "wrap of 3 deg should reject at 2.0 bound");
+}
+
 int main()
 {
     std::printf("calibration_solver_test: CalibrationMath.h\n");
@@ -208,6 +249,7 @@ int main()
     TestOutlierRejection();
     TestLowWeightPrior();
     TestGravityLock();
+    TestContRecalGate();
 
     if (failures)
     {
