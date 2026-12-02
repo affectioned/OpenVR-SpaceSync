@@ -1558,53 +1558,6 @@ void UserInterface::RenderFrameLink(const Status& status)
 		Text(F.regular, 12.5f, P.textDim, "No Frame service has spoken to this driver yet. "
 			"Install contrib/steamframe/service on the Frame to start the pipe.");
 	}
-
-	// --- Overlay performance snapshot -------------------------------------
-	// Shows avg / p95 / last-ms for the hot paths so we can tell at a
-	// glance whether a feature we add has made the overlay slower. Colors
-	// green when the frame budget is comfortable, orange when close to
-	// the edge, red when a path exceeds it. Budgets:
-	//   main frame : 11 ms (90 fps)
-	//   cal tick   : 10 ms (runs on a 50 ms gate, headroom is huge)
-	//   overlay log: 5 ms   (sync fopen; higher = disk thrash worth fixing)
-	VSpace(24.0f);
-	Text(F.semibold, 13.0f, P.textMuted, "Overlay performance");
-	VSpace(6.0f);
-	{
-		auto& g = perf::Global();
-		struct Row { const char* label; double avg, p95, last; double warnMs, badMs; };
-		// Thresholds target "are we dropping frames?", not "are we hitting
-		// a VR headset budget". The overlay renders at desktop vsync (14 ms
-		// at 72 Hz, 16 ms at 60 Hz), so reading orange at 11 ms was noise.
-		// Orange = below ~50 fps, red = below ~30 fps. The others stay
-		// absolute: a 10 ms calib tick, a 5 ms log write, or an 80 ms
-		// Kabsch really are problems regardless of refresh rate.
-		Row rows[] = {
-			{ "Main frame",   g.mainFrame.Avg(),       g.mainFrame.P95(),       g.mainFrame.Last(),       20.0, 33.0 },
-			{ "Calib tick",   g.calibrationTick.Avg(), g.calibrationTick.P95(), g.calibrationTick.Last(), 5.0,  10.0 },
-			{ "Overlay log",  g.overlayLog.Avg(),      g.overlayLog.P95(),      g.overlayLog.Last(),      2.0,  5.0  },
-			{ "Last Kabsch",  g.lastKabsch.Avg(),      g.lastKabsch.P95(),      g.lastKabsch.Last(),      40.0, 80.0 },
-			{ "Last cont. recal", g.lastContRecal.Avg(), g.lastContRecal.P95(), g.lastContRecal.Last(),    60.0, 120.0 },
-		};
-		for (auto& r : rows)
-		{
-			if (r.last == 0.0 && r.avg == 0.0)
-			{
-				ImGui::Text("  %-18s —", r.label);
-				continue;
-			}
-			unsigned col = r.p95 >= r.badMs ? P.danger
-			             : r.p95 >= r.warnMs ? P.yellow
-			                                 : P.green;
-			char line[160];
-			std::snprintf(line, sizeof line,
-				"  %-18s avg %6.2f ms   p95 %6.2f ms   last %6.2f ms",
-				r.label, r.avg, r.p95, r.last);
-			ImGui::PushStyleColor(ImGuiCol_Text, ColV(col));
-			ImGui::TextUnformatted(line);
-			ImGui::PopStyleColor();
-		}
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -2185,6 +2138,71 @@ void UserInterface::RenderSettings()
 	if (Button(rst, reset))
 		confirmResetSettings_ = true;
 	VSpace(8.0f);
+
+	// --- Diagnostics (collapsed by default) --------------------------------
+	// Avg / p95 / last-ms for the overlay's hot paths, so a bug report can say
+	// whether the window itself is slow. Thresholds target "are we dropping
+	// frames?": the overlay renders at desktop vsync, so orange = below ~50 fps
+	// and red = below ~30 fps for the main frame; the other rows stay absolute
+	// (a 10 ms calib tick, a 5 ms log write or an 80 ms Kabsch is a problem at
+	// any refresh rate).
+	{
+		static bool diagOpen = false;
+		VSpace(16.0f);
+		ImGui::SetCursorPosX(x0);
+		ImVec2 hp = ImGui::GetCursorScreenPos();
+		const float hh = px(18.0f);
+		ImGui::PushID("diagnostics");
+		ImGui::InvisibleButton("##toggle", ImVec2(px(fullW), hh));
+		if (ImGui::IsItemClicked()) diagOpen = !diagOpen;
+		bool hov = ImGui::IsItemHovered();
+		ImGui::PopID();
+		{
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			DrawIcon(dl, diagOpen ? Icon::ArrowDown : Icon::ArrowRight,
+				ImVec2(hp.x + px(7.0f), hp.y + hh * 0.5f), 12.0f,
+				Col(hov ? P.textBright : P.textMuted), 1.3f);
+			DrawText(dl, F.semibold, 12.5f, ImVec2(hp.x + px(22.0f), hp.y + px(1.0f)),
+				hov ? P.textBright : P.textMuted, "Diagnostics");
+		}
+		VSpace(4.0f);
+		if (diagOpen)
+		{
+			ImGui::SetCursorPosX(x0);
+			Hint("How fast SpaceSync's own window runs — for bug reports.", fullW);
+			VSpace(8.0f);
+			ImGui::SetCursorPosX(x0);
+			auto& g = perf::Global();
+			struct Row { const char* label; double avg, p95, last; double warnMs, badMs; };
+			Row rows[] = {
+				{ "Main frame",   g.mainFrame.Avg(),       g.mainFrame.P95(),       g.mainFrame.Last(),       20.0, 33.0 },
+				{ "Calib tick",   g.calibrationTick.Avg(), g.calibrationTick.P95(), g.calibrationTick.Last(), 5.0,  10.0 },
+				{ "Overlay log",  g.overlayLog.Avg(),      g.overlayLog.P95(),      g.overlayLog.Last(),      2.0,  5.0  },
+				{ "Last Kabsch",  g.lastKabsch.Avg(),      g.lastKabsch.P95(),      g.lastKabsch.Last(),      40.0, 80.0 },
+				{ "Last cont. recal", g.lastContRecal.Avg(), g.lastContRecal.P95(), g.lastContRecal.Last(),    60.0, 120.0 },
+			};
+			for (auto& r : rows)
+			{
+				ImGui::SetCursorPosX(x0);
+				if (r.last == 0.0 && r.avg == 0.0)
+				{
+					ImGui::Text("  %-18s —", r.label);
+					continue;
+				}
+				unsigned col = r.p95 >= r.badMs ? P.danger
+				             : r.p95 >= r.warnMs ? P.yellow
+				                                 : P.green;
+				char line[160];
+				std::snprintf(line, sizeof line,
+					"  %-18s avg %6.2f ms   p95 %6.2f ms   last %6.2f ms",
+					r.label, r.avg, r.p95, r.last);
+				ImGui::PushStyleColor(ImGuiCol_Text, ColV(col));
+				ImGui::TextUnformatted(line);
+				ImGui::PopStyleColor();
+			}
+			VSpace(8.0f);
+		}
+	}
 }
 
 // -----------------------------------------------------------------------------------------
