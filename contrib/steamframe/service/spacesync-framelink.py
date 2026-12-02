@@ -371,15 +371,83 @@ def _mat34_to_pos_quat(m):
 # a focus slot. We also skip OpenXR entirely, which is the cheapest path on
 # a headless service.
 
+STEAMVR_ARM_OPENVR = "/opt/steamvr/bin/linuxarm64/libopenvr_api.so"
+
+
+def _elf_machine(path: str):
+    """ELF e_machine of a shared library (0xB7 aarch64, 0x3E x86-64)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+    except OSError:
+        return None
+    if len(head) < 20 or head[:4] != b"ELF":
+        return None
+    return int.from_bytes(head[18:20], "little")
+
+
+def ensure_pyopenvr() -> bool:
+    """Make `import openvr` work on this Python, repairing what SteamOS
+    updates break: a new Python version (3.12 -> 3.14 on SteamOS 0.5.11)
+    no longer sees packages pip installed for the old one, and pyopenvr's
+    PyPI wheel only carries an x86-64 libopenvr_api_64.so, which can't load
+    on the Frame (aarch64). Reinstall for this Python if needed, and point
+    the package at SteamVR's own ARM library (a link, so it follows SteamVR
+    updates). Logs every step; returns whether the package is usable."""
+    import importlib.util
+    import platform
+
+    if importlib.util.find_spec("openvr") is None:
+        log.info("pyopenvr missing for Python %s; installing it (pip --user)", platform.python_version())
+        try:
+            r = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "--quiet", "openvr"],
+                capture_output=True, text=True, timeout=300,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log.warning("installing pyopenvr failed: %s", e)
+            return False
+        if r.returncode != 0:
+            log.warning("installing pyopenvr failed: %s", (r.stderr or r.stdout).strip()[-300:])
+            return False
+        importlib.invalidate_caches()
+        if importlib.util.find_spec("openvr") is None:
+            log.warning("pyopenvr installed but still not importable")
+            return False
+
+    if platform.machine() in ("aarch64", "arm64"):
+        spec = importlib.util.find_spec("openvr")
+        pkg = list(spec.submodule_search_locations or [])
+        lib = os.path.join(pkg[0], "libopenvr_api_64.so") if pkg else None
+        if lib and _elf_machine(lib) != 0xB7:
+            if not os.path.exists(STEAMVR_ARM_OPENVR):
+                log.warning("pyopenvr ships an x86 library and SteamVR's ARM one isn't at %s", STEAMVR_ARM_OPENVR)
+                return False
+            try:
+                if os.path.lexists(lib) and not os.path.lexists(lib + ".x86"):
+                    os.replace(lib, lib + ".x86")
+                elif os.path.lexists(lib):
+                    os.remove(lib)
+                os.symlink(STEAMVR_ARM_OPENVR, lib)
+                log.info("pyopenvr: linked %s -> SteamVR's ARM library", lib)
+            except OSError as e:
+                log.warning("pyopenvr: couldn't link SteamVR's ARM library: %s", e)
+                return False
+    return True
+
+
 class OpenVRBackend(Backend):
     name = "openvr"
     raw_space = True
 
     def init(self) -> bool:
+        if not ensure_pyopenvr():
+            log.info("pyopenvr unavailable; skipping OpenVR backend")
+            return False
         try:
             import openvr
-        except ImportError:
-            log.info("pyopenvr not installed; skipping OpenVR backend")
+        except (ImportError, OSError) as e:
+            log.info("pyopenvr can't load (%s); skipping OpenVR backend", e)
             return False
         self.openvr = openvr
 
@@ -690,9 +758,29 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
         slam_log = None
     fallback_logged = False
 
+    # The network can be down for a while (Wi-Fi not up yet at boot, a
+    # roaming hiccup): sendto() then raises ENETUNREACH. Crashing on that
+    # left the service dead until someone restarted it by hand (seen after
+    # a reboot: systemd didn't restart it), so keep running and retry.
+    down_since = None
+
+    def send(data: bytes, to) -> bool:
+        nonlocal down_since
+        try:
+            sock.sendto(data, to)
+        except OSError as e:
+            if down_since is None:
+                down_since = time.monotonic()
+                log.warning("can't reach %s:%d (%s); retrying until the network is up", host, port, e)
+            return False
+        if down_since is not None:
+            log.info("network back after %.0f s", time.monotonic() - down_since)
+            down_since = None
+        return True
+
     def send_reloc(r) -> None:
         nonlocal seq, relocs_sent
-        sock.sendto(pack_relocalize(seq, **r), addr)
+        send(pack_relocalize(seq, **r), addr)
         seq += 1
         relocs_sent += 1
 
@@ -709,7 +797,7 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
 
             # Heartbeat Hello every second so a late-starting driver still handshakes.
             if now - last_hello >= 1.0:
-                sock.sendto(pack_hello(seq, product, clock_hz, now_ticks_ns()), addr)
+                send(pack_hello(seq, product, clock_hz, now_ticks_ns()), addr)
                 seq += 1
                 last_hello = now
 
@@ -761,7 +849,7 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
                     elif efficient and (now - last_motion_time) > idle_hold_secs:
                         period = idle_period
 
-                    sock.sendto(
+                    send(
                         pack_pose(
                             seq, sample["capture_ticks"], 0,
                             sample["flags"], sample["confidence"],
@@ -782,7 +870,7 @@ def run(host: str, port: int, hz: float, backends: list[str], product: str,
                 if now - last_gravity >= 1.0:
                     g = backend.poll_gravity()
                     if g is not None:
-                        sock.sendto(
+                        send(
                             pack_gravity(seq, now_ticks_ns(),
                                          g["direction"], g["confidence"]),
                             addr,
