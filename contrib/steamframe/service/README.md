@@ -1,9 +1,5 @@
 # SpaceSync FrameLink service (Steam Frame side)
 
-> Working with the Frame over SSH for the first time? See [`SSH.md`](SSH.md)
-> for the one-time setup (enable sshd, user is `steamos` not `deck`, install
-> a key, read-only root quirks, how to tail the right journal).
-
 
 Runs on the Frame (or any ARM64/x86_64 Linux box with Python 3.11+), opens
 a backend that reads the HMD tracking pose, and ships it to the PC's
@@ -25,18 +21,15 @@ SpaceSync driver over UDP 29485 using the shared FrameLink wire format.
 
 ## Install on the Frame
 
-From the PC repo root, over SSH:
+On the Frame, open Desktop Mode, start Konsole and paste this, with your
+PC's LAN address in place of `<PC-IP>`:
 
 ```
-scp -r contrib/steamframe/service deck@<frame-ip>:/tmp/framelink
-ssh deck@<frame-ip> 'bash /tmp/framelink/install.sh <your-pc-lan-ip>'
+curl -sL https://raw.githubusercontent.com/shinyflvre/OpenVR-SpaceSync/master/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
 ```
 
-If passwordless sudo isn't configured:
-
-```
-ssh deck@<frame-ip> 'bash /tmp/framelink/install.sh <your-pc-lan-ip> --user-local'
-```
+It fetches these files, installs the service for your user (system-wide
+instead when sudo needs no password) and points it at your PC.
 
 Then watch the PC-side `spacesync_driver.log` for `FrameLink: hello from
 <frame-ip>...`. That alone confirms LAN + UDP + protocol.

@@ -21,16 +21,11 @@ Experimental: a small daemon on the Steam Frame that sends raw unpredicted HMD p
 **One-shot install on the Frame** (replace `<PC-IP>` with your PC's LAN address — SpaceSync's status page shows it):
 
 ```
-curl -sL https://raw.githubusercontent.com/affectioned/OpenVR-SpaceSync/feat/steam-frame-18/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
+curl -sL https://raw.githubusercontent.com/shinyflvre/OpenVR-SpaceSync/master/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
 ```
 
 After it finishes, the PC's `spacesync_driver.log` should start showing `FrameLink: hello from <frame-ip>:…` every second. That's the whole smoke test for now — the service's `openxr` backend is still a placeholder; a working one is the next milestone.
 
-**SSH key only** (if you just want to seed the PC install key without running the service yet):
-
-```
-curl -sL https://raw.githubusercontent.com/affectioned/OpenVR-SpaceSync/feat/steam-frame-18/seed-framelink-key.sh | bash
-```
 
 ## Two ways to run it
 
