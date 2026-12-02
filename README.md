@@ -14,20 +14,19 @@ It is a fork of Nyabsi's [OpenVR SpaceOverride](https://github.com/Nyabsi/OpenVR
 
 > Beta. It works well on my setup (Galaxy XR + Virtual Desktop, Vive Tracker 3.0 on the head, three body trackers, two Index controllers, four base stations). Other setups should work too, but I have not tested them all.
 
-## Steam Frame integration (prototype, this branch only — issue #18)
+## Steam Frame: Frame Link (optional)
 
-**Optional** — SpaceSync works without it exactly like it did before. **Recommended** if you're on Steam Frame and using *HMD Driven* mode without a head tracker, where the Frame-side daemon can hand the driver raw HMD poses + confidence that are tighter than the ones OpenVR delivers through the stream.
+SpaceSync works without it. On a Steam Frame, Frame Link is a small service on the headset that sends the Frame's own head tracking straight to SpaceSync on your PC, next to the stream. Those poses are rawer and steadier than the ones that arrive through the stream, so SpaceSync lines your Lighthouse trackers up more tightly and hears about relocalizations right away.
 
-Full write-up: [`docs/steam-frame-integration.md`](docs/steam-frame-integration.md). Frame-side daemon: [`contrib/steamframe/service/README.md`](contrib/steamframe/service/README.md).
-
-**One-shot install on the Frame** (replace `<PC-IP>` with your PC's LAN address — SpaceSync's status page shows it):
+**Install:** on the Frame, open Desktop Mode, start Konsole and paste this, with your PC's address in place of `<PC-IP>` (SpaceSync's status page shows it):
 
 ```
 curl -sL https://raw.githubusercontent.com/shinyflvre/OpenVR-SpaceSync/master/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
 ```
 
-After it finishes, the PC's `spacesync_driver.log` should start showing `FrameLink: hello from <frame-ip>:…` every second. That's the whole smoke test for now — the service's `openxr` backend is still a placeholder; a working one is the next milestone.
+It starts with the headset from then on and keeps working after SteamOS updates. SpaceSync's Frame Link tab shows when it's connected. To remove it: `systemctl --user disable --now spacesync-framelink`.
 
+More detail: [`contrib/steamframe/service/README.md`](contrib/steamframe/service/README.md).
 
 ## Two ways to run it
 
