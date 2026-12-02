@@ -88,7 +88,7 @@ before the Steam Frame integration.
 Konsole paste the one-shot:
 
 ```
-curl -sL https://raw.githubusercontent.com/affectioned/OpenVR-SpaceSync/feat/steam-frame-18/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
+curl -sL https://raw.githubusercontent.com/affectioned/OpenVR-SpaceSync/integration/local-test/contrib/steamframe/service/bootstrap.sh | bash -s -- <PC-IP>
 ```
 
 The bootstrap installs pyopenvr, drops the Python daemon in `~/.local/bin`,
