@@ -1942,6 +1942,91 @@ static void TryContinuousRecal(CalibrationContext& ctx, double time)
 	CalCtx.Log(buf);
 }
 
+// Follow mode without a head tracker keeps a fixed offset between the
+// headset's SLAM space and lighthouse space. If the headset loads a different
+// SLAM map while it isn't tracking (typically at startup), that offset stops
+// fitting and nothing can measure the new one, so catch the result instead:
+// while the headset is worn, the nearest lighthouse device (hip tracker or a
+// hand) is within reach of the head. If every one of them stays more than
+// 1 m away for 15 s, the body has come apart from the headset.
+static void CheckFollowAlignment(CalibrationContext &ctx, double time)
+{
+	static double lastCheck = -1e9;
+	static double farSince = -1.0;
+	const double kFarM = 1.0, kNearM = 0.6, kHoldSeconds = 15.0;
+
+	bool active = ctx.enabled && ctx.validProfile && ctx.followSlamHmd && ctx.noHeadTracker
+		&& ctx.state == CalibrationState::None;
+	if (!active)
+	{
+		farSince = -1.0;
+		ctx.alignmentLost = false;
+		return;
+	}
+	if (time - lastCheck < 1.0)
+		return;
+	lastCheck = time;
+
+	const auto &hmd = ctx.devicePoses[vr::k_unTrackedDeviceIndex_Hmd];
+	bool worn = vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd) == vr::k_EDeviceActivityLevel_UserInteraction;
+	if (!worn || !hmd.bPoseIsValid || hmd.eTrackingResult != vr::TrackingResult_Running_OK)
+	{
+		farSince = -1.0;
+		return;
+	}
+
+	Eigen::Vector3d head = Pose(hmd.mDeviceToAbsoluteTracking).trans;
+	std::string hmdSystem = GetDeviceTrackingSystem(vr::k_unTrackedDeviceIndex_Hmd);
+	double nearest = 1e9;
+	int devices = 0;
+	for (uint32_t id = 1; id < vr::k_unMaxTrackedDeviceCount; ++id)
+	{
+		auto cls = vr::VRSystem()->GetTrackedDeviceClass(id);
+		if (cls != vr::TrackedDeviceClass_Controller && cls != vr::TrackedDeviceClass_GenericTracker)
+			continue;
+		const auto &p = ctx.devicePoses[id];
+		if (!p.bPoseIsValid || p.eTrackingResult != vr::TrackingResult_Running_OK)
+			continue;
+		if (GetDeviceTrackingSystem(id) == hmdSystem)
+			continue;
+		double d = (Pose(p.mDeviceToAbsoluteTracking).trans - head).norm();
+		if (d > 50.0) // parked hidden devices
+			continue;
+		nearest = (std::min)(nearest, d);
+		devices++;
+	}
+	if (devices == 0)
+	{
+		farSince = -1.0;
+		return;
+	}
+
+	if (nearest < kNearM)
+	{
+		farSince = -1.0;
+		if (ctx.alignmentLost)
+		{
+			ctx.alignmentLost = false;
+			CalCtx.Log("Body and headset line up again.\n");
+		}
+		return;
+	}
+	if (nearest <= kFarM)
+		return;
+	if (farSince < 0.0)
+		farSince = time;
+	if (!ctx.alignmentLost && time - farSince >= kHoldSeconds)
+	{
+		ctx.alignmentLost = true;
+		char buf[320];
+		snprintf(buf, sizeof buf,
+			"Body and headset look misaligned: the nearest of %d lighthouse devices has been %.1f m or more from the headset for %.0f s. "
+			"The headset probably loaded a different tracking map, recalibrate to fix it.\n",
+			devices, nearest, kHoldSeconds);
+		CalCtx.Log(buf);
+	}
+}
+
 void CalibrationTick(double time)
 {
 	if (!vr::VRSystem())
@@ -1965,6 +2050,8 @@ void CalibrationTick(double time)
 	UpdateSequenceStep(ctx, time);
 	UpdateCalibrationSounds(ctx);
 	TryContinuousRecal(ctx, time);
+	CheckFollowAlignment(ctx, time);
+
 
 	if (ctx.state == CalibrationState::None)
 	{

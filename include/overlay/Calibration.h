@@ -109,6 +109,10 @@ struct CalibrationContext
 
 	vr::VRNotificationId notificationId = 0;
 
+	// Follow mode without a head tracker: set while the body looks detached
+	// from the headset (see CheckFollowAlignment). Main shows a notification.
+	bool alignmentLost = false;
+
 	enum Speed
 	{
 		FAST = 0,
