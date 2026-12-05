@@ -2381,20 +2381,38 @@ uint64_t CurrentUniverseId()
 	return err == vr::TrackedProp_Success ? id : 0;
 }
 
+// Rigid inverse of a 3x4 pose (rotation transposed, translation mapped back).
+static vr::HmdMatrix34_t InvertRigid(const vr::HmdMatrix34_t &m)
+{
+	vr::HmdMatrix34_t r{};
+	for (int i = 0; i < 3; i++)
+		for (int j = 0; j < 3; j++)
+			r.m[i][j] = m.m[j][i];
+	for (int i = 0; i < 3; i++)
+		r.m[i][3] = -(r.m[i][0] * m.m[0][3] + r.m[i][1] * m.m[1][3] + r.m[i][2] * m.m[2][3]);
+	return r;
+}
+
+// Snapshot the live room setup. Reads only live values: it must not touch
+// the working copy, which other apps (RSPlayspace, OVR Advanced Settings)
+// use to preview a moved playspace. RevertWorkingCopy() here, on every
+// chaperone event, wiped that preview and yanked the player back to the
+// unmoved room each time (2026-12-05, PC streaming to a Steam Frame).
 void LoadChaperoneBounds()
 {
-	if (!vr::VRChaperoneSetup())
+	if (!vr::VRChaperoneSetup() || !vr::VRSystem() || !vr::VRChaperone())
 		return;
-
-	vr::VRChaperoneSetup()->RevertWorkingCopy();
 
 	uint32_t quadCount = 0;
 	vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(nullptr, &quadCount);
 
 	CalCtx.chaperone.geometry.resize(quadCount);
-	vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(&CalCtx.chaperone.geometry[0], &quadCount);
-	vr::VRChaperoneSetup()->GetWorkingStandingZeroPoseToRawTrackingPose(&CalCtx.chaperone.standingCenter);
-	vr::VRChaperoneSetup()->GetWorkingPlayAreaSize(&CalCtx.chaperone.playSpaceSize.v[0], &CalCtx.chaperone.playSpaceSize.v[1]);
+	if (quadCount > 0)
+		vr::VRChaperoneSetup()->GetLiveCollisionBoundsInfo(CalCtx.chaperone.geometry.data(), &quadCount);
+	// Raw -> standing, live; the snapshot stores standing -> raw.
+	CalCtx.chaperone.standingCenter = InvertRigid(vr::VRSystem()->GetRawZeroPoseToStandingAbsoluteTrackingPose());
+	if (!vr::VRChaperone()->GetPlayAreaSize(&CalCtx.chaperone.playSpaceSize.v[0], &CalCtx.chaperone.playSpaceSize.v[1]))
+		CalCtx.chaperone.playSpaceSize.v[0] = CalCtx.chaperone.playSpaceSize.v[1] = 0.0f;
 	CalCtx.chaperone.universe = CurrentUniverseId();
 	CalCtx.chaperone.valid = true;
 }
@@ -2405,7 +2423,7 @@ void ApplyChaperoneBounds()
 		return;
 
 	vr::VRChaperoneSetup()->RevertWorkingCopy();
-	vr::VRChaperoneSetup()->SetWorkingCollisionBoundsInfo(&CalCtx.chaperone.geometry[0], CalCtx.chaperone.geometry.size());
+	vr::VRChaperoneSetup()->SetWorkingCollisionBoundsInfo(CalCtx.chaperone.geometry.data(), (uint32_t)CalCtx.chaperone.geometry.size());
 	vr::VRChaperoneSetup()->SetWorkingStandingZeroPoseToRawTrackingPose(&CalCtx.chaperone.standingCenter);
 	vr::VRChaperoneSetup()->SetWorkingPlayAreaSize(CalCtx.chaperone.playSpaceSize.v[0], CalCtx.chaperone.playSpaceSize.v[1]);
 	vr::VRChaperoneSetup()->CommitWorkingCopy(vr::EChaperoneConfigFile_Live);
